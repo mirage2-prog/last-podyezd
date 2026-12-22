@@ -155,6 +155,11 @@ fieldset{border:0;margin:4px 0 24px;padding:0}legend{padding:0 0 10px;font-size:
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 ::selection{background:var(--red);color:#fff}
 
+/* запуск с иконки на iPhone: iOS даёт странице высоту без строки состояния (59 pt), хотя рисовать можно на весь экран.
+   Картинка растягивается до настоящего края, кнопки остаются там, где касания точно работают */
+html.app,html.app body{height:100vh;height:100lvh}
+html.app :is(#c,#vig,#black,#paint){bottom:auto;height:var(--vh,100lvh)}
+html.app #dot{top:calc(var(--vh,100lvh)/2)}
 #bFull{position:fixed;right:calc(18px + var(--sr));top:calc(16px + var(--st));min-height:44px;padding:0 16px;border:2px solid rgba(236,231,216,.4);border-radius:4px;background:rgba(6,10,10,.6);color:var(--ink);font:600 16px/1 "Sofia Sans",sans-serif;cursor:pointer}
 #fullTip{position:fixed;right:calc(18px + var(--sr));top:calc(70px + var(--st));width:min(290px,calc(100vw - 36px));padding:14px 16px;border-radius:4px;background:#f0ecdf;color:#0c1413;font-size:16px;line-height:1.4}
 #fullTip b{font-weight:600}
@@ -239,6 +244,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 </script>
 <script>
 // звук не зависит от бокового переключателя «без звука» (iOS 17+)
+const APP=navigator.standalone===true;document.documentElement.classList.toggle('app',APP);
+function fitScreen(){if(!APP)return;const w=innerWidth,h=innerHeight,a=Math.max(screen.width,screen.height),b=Math.min(screen.width,screen.height),full=w>h?b:a,wide=w>h?a:b,d=full-h;
+  if(scrollY)scrollTo(0,0);document.documentElement.style.setProperty('--vh',(Math.abs(w-wide)<2&&d>0&&d<=90?full:h)+'px')}
+fitScreen();
 try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
 </script>
 <script>
@@ -1140,7 +1149,7 @@ function applyQ(){
   const sh=q!=='low';spot.castShadow=sh;renderer.shadowMap.enabled=sh;const s=q==='high'?1024:512;if(spot.shadow.mapSize.x!==s){spot.shadow.mapSize.set(s,s);if(spot.shadow.map){spot.shadow.map.dispose();spot.shadow.map=null}}
   resize();
 }
-function resize(){const q=$('c'),w=q.clientWidth||innerWidth||1,h=q.clientHeight||innerHeight||1;renderer.setSize(w,h,false);cam.aspect=w/h;cam.fov=w<h?84:h<480?66:72;cam.updateProjectionMatrix()}
+function resize(){window.fitScreen&&fitScreen();const q=$('c'),w=q.clientWidth||innerWidth||1,h=q.clientHeight||innerHeight||1;renderer.setSize(w,h,false);cam.aspect=w/h;cam.fov=w<h?84:h<480?66:72;cam.updateProjectionMatrix()}
 function lock(){if(isTouch||document.pointerLockElement)return;try{const p=canvasEl.requestPointerLock();p&&p.catch&&p.catch(()=>{})}catch(e){}}
 function unlock(){if(document.pointerLockElement){lockSelf=true;document.exitPointerLock()}}
 function play(){G.state='play';show(null);$('hud').hidden=false;A.resume();canvasEl.focus({preventScroll:true});lock();if(!isTouch)setTimeout(()=>{if(G.state==='play')lock()},1400)}
@@ -1196,7 +1205,7 @@ for(const r of document.getElementsByName('q')){r.checked=r.value===cfg.q;r.onch
 
 function hud(){
   const t=G.fin?null:G.target;if(isTouch){$('tUse').classList.toggle('lit',!!t);return}
-  if(t){_d.copy(t.p).project(cam);const w=hintEl.offsetWidth,x=clamp((_d.x*.5+.5)*innerWidth-w/2,8,innerWidth-w-8),y=clamp((-_d.y*.5+.5)*innerHeight+22,8,innerHeight-50);hintEl.style.transform=`translate(${x|0}px,${y|0}px)`}
+  if(t){_d.copy(t.p).project(cam);const w=hintEl.offsetWidth,x=clamp((_d.x*.5+.5)*innerWidth-w/2,8,innerWidth-w-8),y=clamp((-_d.y*.5+.5)*$('c').clientHeight+22,8,innerHeight-50);hintEl.style.transform=`translate(${x|0}px,${y|0}px)`}
   hintEl.classList.toggle('on',!!t);
 }
 function menuCam(t){cam.position.set(-1.35+Math.sin(t*.13)*.12,1.6+Math.sin(t*.4)*.015,.55);cam.rotation.set(.01,Math.PI+.42+Math.sin(t*.17)*.04,0);cam.updateMatrixWorld();handKey.visible=handFuse.visible=false;_f.set(0,0,-1).applyQuaternion(cam.quaternion);spot.position.copy(cam.position);spotT.position.copy(cam.position).addScaledVector(_f,5);spot.intensity=0}
@@ -1237,7 +1246,7 @@ boot().catch(e=>{console.error(e);fail('Ошибка при запуске: '+e.
   b.onclick=()=>{if(ios||!go){t.hidden=!t.hidden;return}if(on())(document.exitFullscreen||document.webkitExitFullscreen).call(document);else{const p=go.call(e,{navigationUI:'hide'});if(p&&p.catch)p.catch(()=>{})}};
   const f=()=>{b.textContent=on()?'Свернуть':'На весь экран'};document.addEventListener('fullscreenchange',f);document.addEventListener('webkitfullscreenchange',f);
   // после поворота iOS сообщает новый размер с задержкой
-  const again=()=>[120,400,900].forEach(q=>setTimeout(()=>dispatchEvent(new Event('resize')),q));addEventListener('orientationchange',again);addEventListener('pageshow',again)})();
+  const again=()=>[120,400,900].forEach(q=>setTimeout(()=>dispatchEvent(new Event('resize')),q));addEventListener('orientationchange',again);addEventListener('pageshow',again);document.addEventListener('visibilitychange',()=>document.hidden||again());if(window.visualViewport)visualViewport.addEventListener('resize',()=>dispatchEvent(new Event('resize')))})();
 </script>
 </body>
 </html>
