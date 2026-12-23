@@ -1252,8 +1252,11 @@ function updLights(dt){
 }
 /* ---------- предметы ---------- */
 const items=[];
-// p может быть функцией; F: предмет внутри квартиры; both: виден с обеих сторон двери
-const item=(k,label,p,on,act,o={})=>items.push({k,label,p,on,act,r:o.r||1.75,F:o.F,both:o.both});
+// p может быть функцией; F: предмет внутри квартиры; both: виден с обеих сторон двери;
+// dp: точка, до которой меряется расстояние (у ящиков комода общая, выбор между ними только по взгляду)
+const item=(k,label,p,on,act,o={})=>items.push({k,label,p,on,act,r:o.r||1.75,F:o.F,both:o.both,dp:o.dp});
+// этажи, где ещё лежат находки: «4-й (1), 6-й (2)»
+const findsLeft=()=>{const m={};for(const f of G.finds)if(!f.got)m[FLOORS[f.k]]=(m[FLOORS[f.k]]||0)+1;return Object.keys(m).map(n=>`${n}-й\u00a0(${m[n]})`).join(', ')};
 /* находки: у каждой своё место, выдаётся в начале партии и хранится в сохранении.
    Оба шестых этажа делят одну квартиру, поэтому и находки у них общие. Паспорт лежит дома */
 const FIND_K=[0,0,1,1,2,2,4],fk=k=>k===3?2:k;
@@ -1278,7 +1281,7 @@ function setupItems(){
     for(const d of L.doors)if(d!==D)item(k,'Толкнуть дверь',V(d.pos.x+d.nx*.05,y+1.15,d.pos.z+d.nz*.05),()=>d.ang>.2&&d.target>0,()=>{d.shake=1;d.push=(d.push||0)+1;A.play('chain',{pos:d.pos,gain:.8,ref:2});if(d.push===1)sub('Дверь на цепочке. Не войти.',3);else after(.7,()=>{if(!d.target)return;shutDoor(d,.22,1);after(.35,()=>A.play('lock',{pos:d.pos,gain:.6}));sub('Дверь захлопнули изнутри.',3)})},{r:1.6});
     // дверь квартиры: подпись и действие зависят от того, где жилец
     item(k,()=>D.target>.8?'Закрыть дверь':'Открыть дверь',()=>D.target>.8&&D.ang>.8?F.w(-.43,1.05,-.55):F.w(0,1.05,G.inF?-.12:.05),()=>!F.busy&&D.ang===D.target,()=>useDoor(L,F,D),{r:1.7,both:true});
-    for(const id of F.order){const c=F.box[id];item(k,c.label,c.p,()=>!c.open&&!(PAIR[id]&&keyIn(F,PAIR[id])),()=>openBox(c),{F,r:1.5})}
+    for(const id of F.order){const c=F.box[id];item(k,c.label,c.p,()=>!c.open&&!(PAIR[id]&&keyIn(F,PAIR[id])),()=>openBox(c),{F,r:1.5,dp:PAIR[id]&&F.box.com1.p})}
     item(k,()=>k===LAST?'Открыть шкаф':'Спрятаться в шкаф',F.hideP,()=>!P.hide&&(k<LAST||F.st==='wait'),()=>k===LAST?finale(F):enterHide(F),{F,r:1.7});
     item(k,'Дверь в ванную',F.bath,()=>true,()=>{A.play('rattle',{pos:F.bath,gain:.55});sub('Заперто изнутри.',2)},{F,r:1.4});
     item(k,'Вызвать лифт',V(.84,y+1.26,.03),()=>L.liftOpen<.05&&!(L.call>0),()=>{L.call=k?3:6;A.play('switch',{pos:V(.84,y+1.25,0),gain:.5});if(k){after(1,()=>A.play('clunk',{pos:V(0,y-3,-1),gain:.5,rate:.6,lp:500}));sub('Лифт стоит на четвёртом.',2.5)}else after(.5,()=>{L.s.call=5.5})},{r:1.4});
@@ -1316,7 +1319,7 @@ function findTarget(){
   for(const i of items){const k=i.k<0?G.keyFor:i.k;if(k!==G.lvl||!i.on())continue;if(i.k>=0&&!i.both&&(i.F||null)!==F)continue;
     const y=levels[k].y;if(P.y>y+.25)continue;if(!F&&P.z<-.3&&!(Math.abs(P.x)<SX))continue;
     const p=typeof i.p==='function'?i.p():i.p;_d.copy(p).sub(cam.position);const d=_d.length();if(d>i.r+.35)continue;const h=Math.hypot(p.x-P.x,p.z-P.z);if(h>i.r||(F&&!i.both&&walled(F,p)))continue;const c=_d.normalize().dot(_f);if(c<min-(d<.9?.12:0))continue;
-    const s=c-d*.06+(i.k<0?.2:0);if(s>bs){bs=s;best=i;G.tp=p}}
+    const s=c-(i.dp?i.dp.distanceTo(cam.position):d)*.06+(i.k<0?.2:0);if(s>bs){bs=s;best=i;G.tp=p}}
   if(best)G.target={label:typeof best.label==='function'?best.label():best.label,p:G.tp,act:best.act};
 }
 /* ---------- жилец ----------
@@ -1584,7 +1587,7 @@ function lock(){if(isTouch||document.pointerLockElement)return;try{const p=canva
 function unlock(){if(document.pointerLockElement){lockSelf=true;document.exitPointerLock()}}
 function play(){G.state='play';show(null);$('hud').hidden=false;A.resume();canvasEl.focus({preventScroll:true});lock();if(!isTouch)setTimeout(()=>{if(G.state==='play')lock()},1400)}
 function start(idx,cont){A.init();A.resume();$('black').style.opacity=0;resetWorld(idx,cont);save();play()}
-function pause(){if(G.state!=='play'||G.fin)return;G.state='pause';clearKeys();unlock();A.suspend();$('pauseFloor').textContent=FLOORS[G.lvl]+(G.exit?' этаж. Выход внизу.':' этаж. Твоя дверь на седьмом.');{const n=found(),a=FINDS.length;$('pauseFinds').textContent=n<a?`Находки: ${n} из ${a}. Осталось: ${a-n}.`:`Находки: ${a} из ${a}. Найдено всё.`}show('sPause')}
+function pause(){if(G.state!=='play'||G.fin)return;G.state='pause';clearKeys();unlock();A.suspend();$('pauseFloor').textContent=FLOORS[G.lvl]+(G.exit?' этаж. Выход внизу.':' этаж. Твоя дверь на седьмом.');{const n=found(),a=FINDS.length;$('pauseFinds').textContent=n<a?`Находки: ${n} из ${a}. Остались на этажах: ${findsLeft()}.`:`Находки: ${a} из ${a}. Найдено всё.`}show('sPause')}
 function menu(){G.state='menu';G.timers=[];A.stopAll();A.suspend();resetWorld(0);$('black').style.opacity=0;updCont();show('sMenu')}
 const ENDS={'':'В шкафу стоишь ты.<br>И стараешься не дышать.',round:'Ещё одна зарубка.<br>И снова четвёртый этаж.',exit:'23 декабря. Утро.<br>Ты вышел.'};
 function endGame(k=''){$('finalText').innerHTML=ENDS[k];G.state='final';unlock();clearKeys();store.del('save');updCont();const f=$('sFinal');f.className=k==='exit'?'dawn':'';show('sFinal');$('black').style.opacity=1;setTimeout(()=>f.classList.add('t'),500);setTimeout(()=>{f.classList.add('b');isTouch||$('bAgain').focus({preventScroll:true})},3600)}
