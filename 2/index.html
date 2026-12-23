@@ -638,6 +638,8 @@ function poseFigure(t,near,d,amp=1){
 }
 
 /* вещи в руке рисуются в ближнем слое глубины: стены их не режут */
+// в руке предмет рисуется поверх стен; offHand возвращает его в мир, и стены снова его закрывают
+function offHand(o){o.traverse(m=>{if(!m.isMesh)return;delete m.onBeforeRender;delete m.onAfterRender;m.castShadow=m.receiveShadow=m.frustumCulled=true})}
 function inHand(o){o.traverse(m=>{if(!m.isMesh)return;m.castShadow=m.receiveShadow=false;m.frustumCulled=false;m.onBeforeRender=r=>r.getContext().depthRange(0,.02);m.onAfterRender=r=>r.getContext().depthRange(0,1)});return o}
 // шнур снятой трубки: уходит вниз за край экрана
 function handCord(){return model(q=>{const P=[];for(let i=0;i<=120;i++){const t=i/120,a=t*80;P.push([-.112-.42*t+Math.cos(a)*.004,-.01-.16*t+Math.cos(a)*.009,Math.sin(a)*.009])}q.tube('prop',P,.0028,0x120d0c,240,4)})}
@@ -761,6 +763,75 @@ function flickerHalls(t){const set=(h,k)=>{h.u.hK.value=k;h.m.color.setScalar(k)
   set(halls[1],.72+.28*Math.sin(t*7.3)*Math.sin(t*2.9+1)+(Math.sin(t*23)>.86?.25:0));
   set(halls[3],1)}
 
+/* ---------- выход на улицу: за отогнутым листом настоящий марш вниз, коридор и распахнутая дверь ----------
+   Свет запечён в цвета вершин: всё освещено утром из дверного проёма, источников на это не тратится */
+const EX={x0:-2.4,x1:-1.16,cx:-1.78,z1:-.34,z2:-2.89,zEnd:-6.6,y2:-1.6,n:10,dw:.52,dh:2.08};
+// высота пола под ногами в сцене выхода
+function exitFloor(z){return z>EX.z1?0:z<EX.z2?EX.y2:(z-EX.z1)/(EX.z1-EX.z2)*-EX.y2}
+function exitCorridor(){
+  const {x0,x1,cx,z1,z2,zEnd,y2,n,dw,dh}=EX,g=new THREE.Group(),geo={};
+  const D=[cx,y2+1.15,zEnd-.35],W=new THREE.Color(1.5,1.36,1.12),A=new THREE.Color(.17,.185,.2);
+  const shine=(p,m)=>{const d=[D[0]-p[0],D[1]-p[1],D[2]-p[2]],r=Math.hypot(...d),c=Math.max(0,(d[0]*m[0]+d[1]*m[1]+d[2]*m[2])/r),fall=1/(1+(r/2.6)**2);return c*fall*1.5+fall*.42};
+  // плоскость, разбитая на клетки; a, b: рёбра от угла o, m: нормаль, ao: во сколько раз темнее у краёв b
+  const put=(mat,o,a,b,uv,tint=0xffffff,na=1,nb=1,ao=.72)=>{const q=geo[mat]||(geo[mat]={p:[],u:[],c:[]}),t=new THREE.Color(tint),m=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],l=Math.hypot(...m);for(let i=0;i<3;i++)m[i]/=l;
+    const v=(i,j)=>{const s=i/na,k=j/nb,p=[0,1,2].map(e=>o[e]+a[e]*s+b[e]*k),h=shine(p,m)*lerp(ao,1,Math.min(1,5*Math.min(k,1-k)+(nb<3?1:0)));q.p.push(...p);q.u.push(uv[0]+(uv[2]-uv[0])*s,uv[1]+(uv[3]-uv[1])*k);q.c.push(t.r*(A.r+W.r*h),t.g*(A.g+W.g*h),t.b*(A.b+W.b*h))};
+    for(let i=0;i<na;i++)for(let j=0;j<nb;j++){v(i,j);v(i+1,j);v(i+1,j+1);v(i,j);v(i+1,j+1);v(i,j+1)}};
+  const w=x1-x0,L=z2-zEnd,T=2.62;
+  // пол, ступени, пол внизу
+  put('tile',[x0,0,0],[w,0,0],[0,0,z1],[0,0,1.24/2,.17],0xffffff,2,1);
+  const dz=(z1-z2)/n,r=-y2/n;
+  for(let i=0;i<n;i++){const y=-r*(i+1),z=z1-dz*i;
+    put('conc',[x1,y,z],[-w,0,0],[0,r,0],[0,0,1,.12],0xa8a49a,2,1);put('conc',[x0,y,z],[w,0,0],[0,0,-dz],[0,i*.2,1,i*.2+.2],i%2?0xf0eee6:0xffffff,3,2);
+    put('conc',[x0,y+.001,z-dz+.035],[w,0,0],[0,0,-.035],[0,0,1,.02],0x6a665e,3,1)}
+  put('tile',[x0,y2,z2],[w,0,0],[0,0,-L],[0,0,1.24/2,L/2],0xffffff,3,12);
+  // стены: верхняя площадка, марш, коридор. Панель и побелка те же, что в подъезде
+  const side=(x,s)=>{const seg=(za,ya,zb,yb,nn)=>{const o=s>0?[x,ya,za]:[x,yb,zb],a=s>0?[0,yb-ya,zb-za]:[0,ya-yb,za-zb],u=[-za/H,-zb/H].map(v=>v+(s>0?0:.43));put('wall4',o,a,[0,T,0],[s>0?u[0]:u[1],0,s>0?u[1]:u[0],T/H],0xffffff,nn,8)};
+    seg(-.012,0,z1,0,2);seg(z1,0,z2,y2,10);seg(z2,y2,zEnd,y2,14)};
+  side(x0,1);side(x1,-1);
+  // потолок
+  put('ceil',[x0,T,z1],[w,0,0],[0,0,-z1],[0,0,1,.3],0xffffff,2,1);put('ceil',[x0,y2+T,z2],[w,0,0],[0,-y2,z1-z2],[0,0,1,2],0xffffff,2,10);put('ceil',[x0,y2+T,zEnd],[w,0,0],[0,0,L],[0,0,1,3],0xffffff,2,12);
+  // дальняя стена с проёмом и притолокой: она против света, поэтому тёмная
+  const back=(xa,xb,ya,yb)=>put('wall4',[xa,ya,zEnd],[xb-xa,0,0],[0,yb-ya,0],[xa/H,(ya-y2)/H,xb/H,(yb-y2)/H],0xb8b4ac,2,2);
+  back(x0,cx-dw,y2,y2+T);back(cx+dw,x1,y2,y2+T);back(cx-dw,cx+dw,y2+dh,y2+T);
+  for(const m in geo){const q=geo[m],G2=new THREE.BufferGeometry();G2.setAttribute('position',new THREE.Float32BufferAttribute(q.p,3));G2.setAttribute('uv',new THREE.Float32BufferAttribute(q.u,2));G2.setAttribute('color',new THREE.Float32BufferAttribute(q.c,3));
+    g.add(new THREE.Mesh(G2,new THREE.MeshBasicMaterial({map:MAT[m].map,vertexColors:true,fog:false})))}
+  // откосы, коробка, распахнутая наружу дверь, перила, ящики для почты, половик
+  g.add(model(b=>{const Q='bake',box=(...a)=>b.box(Q,...a),fr=0x5a5148;
+    for(const e of[-1,1]){box(cx+e*(dw+.03),y2+dh/2,zEnd-.06,.07,dh+.06,.3,e<0?0x9a8a70:0x8a7a62);box(cx+e*(dw+.05),y2+dh/2,zEnd+.03,.1,dh+.1,.03,fr)}
+    box(cx,y2+dh+.03,zEnd-.06,dw*2+.12,.07,.3,0x7a6c58);box(cx,y2+dh+.05,zEnd+.03,dw*2+.2,.1,.03,fr);box(cx,y2+.012,zEnd-.05,dw*2,.024,.34,0x8c8272);
+    box(cx+dw+.02,y2+dh/2,zEnd-.7,.05,dh,1,0x6d6048);box(cx+dw-.02,y2+1.02,zEnd-1.08,.05,.2,.03,0xc8c0a8);
+    b.quad(Q,[[cx-.34,y2+.006,zEnd+.85],[cx+.34,y2+.006,zEnd+.85],[cx+.34,y2+.006,zEnd+.2],[cx-.34,y2+.006,zEnd+.2]],null,0x6b5a44);
+    const a=Math.atan2(-y2,z1-z2),ln=Math.hypot(y2,z1-z2);
+    box(x1-.09,y2/2+.92,(z1+z2)/2,.045,.05,ln+.1,0x4a231b,-a);for(let i=0;i<4;i++){const t=(i+.5)/4,z=lerp(z1,z2,t),y=lerp(0,y2,t);box(x1-.05,y+.9,z,.09,.02,.02,0x2c2c2a)}
+    for(let i=0;i<4;i++)for(let j=0;j<2;j++){const z=-3.55-i*.31,y=y2+1.18+j*.36;box(x0+.05,y,z,.1,.33,.29,i%2?0x3d5550:0x466058);box(x0+.103,y+.09,z,.006,.02,.17,0x15201d);box(x0+.104,y-.07,z,.006,.035,.035,0x9c9686)}
+  }));
+  // улица: снег до домов, дерево и фонарь ближе, поэтому при ходьбе они сдвигаются
+  const flat=(t,x,y,z,W2,H2,o={})=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(W2,H2),new THREE.MeshBasicMaterial({map:t,fog:false,...o}));m.position.set(x,y,z);g.add(m);return m};
+  const day=new THREE.Color(.9,.86,.8);
+  flat(streetTex(),cx,y2+4.2,-22,26,13,{color:day});
+  const sn=flat(snowGround(),cx,y2-.05,-14.6,24,15.6,{color:day});sn.rotation.x=-Math.PI/2;
+  flat(treeTex(),cx+.55,y2+2.35,-13.5,4.4,4.9,{transparent:true,color:day,depthWrite:false});
+  // свет: пятно на полу у порога и мягкое сияние проёма
+  const add={transparent:true,depthWrite:false,blending:THREE.AdditiveBlending};
+  const sp=flat(sunTex(),cx-.1,y2+.012,zEnd+1.35,1.1,2.7,{...add,color:0xb08c58});sp.rotation.x=-Math.PI/2;
+  flat(glowTex(),cx,y2+1.2,zEnd+.12,3.4,3.9,{...add,color:0x3a2e1e});
+  g.visible=false;return g}
+// снег под ногами: светлый, с протоптанной дорожкой от двери
+function snowGround(){const W=256,c=canvas(W,W),g=c.getContext('2d');let q=g.createLinearGradient(0,0,0,W);q.addColorStop(0,'#eee6da');q.addColorStop(1,'#fffaf0');g.fillStyle=q;g.fillRect(0,0,W,W);
+  g.fillStyle='rgba(176,178,190,.5)';g.beginPath();g.moveTo(119,W);g.lineTo(137,W);g.quadraticCurveTo(140,120,176,0);g.lineTo(164,0);g.quadraticCurveTo(126,120,119,W);g.fill();
+  g.fillStyle='rgba(120,124,140,.45)';for(let i=0;i<13;i++){const t=i/13,x=128+t*t*38+(i%2?2.6:-2.6);g.beginPath();g.ellipse(x,W-6-t*236,1.7,3.4,0,0,7);g.fill()}return tex(c,false)}
+// двор: небо, пятиэтажки в дымке, пара жёлтых окон, сугробы
+function streetTex(){const W=1024,Hh=512,c=canvas(W,Hh),g=c.getContext('2d'),q=g.createLinearGradient(0,0,0,Hh*.8);q.addColorStop(0,'#b9cbd8');q.addColorStop(.6,'#f1e2cf');q.addColorStop(1,'#ffe3b4');g.fillStyle=q;g.fillRect(0,0,W,Hh);
+  const house=(x,y,w,h,col,win,lit)=>{g.fillStyle=col;g.fillRect(x,y,w,h);g.fillStyle='rgba(255,252,246,.9)';g.fillRect(x-3,y-5,w+6,6);const nx=Math.floor(w/22),ny=5;for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){g.fillStyle=lit.includes(i+j*nx)?'#ffd27a':win;g.fillRect(x+9+i*22,y+13+j*(h-20)/ny,11,(h-20)/ny*.55)}};
+  house(40,205,300,175,'#8f8a86','#5f6672',[8,31]);house(700,190,330,190,'#89847f','#5a616d',[5,40]);house(372,228,300,152,'#a39b91','#6f7580',[17,42,49]);
+  g.fillStyle='#fdf7ee';g.fillRect(0,372,W,Hh);g.fillStyle='#f3ebe0';for(let i=0;i<16;i++){g.beginPath();g.ellipse(i*70+20,376,60,13+(i*7%9),0,Math.PI,0);g.fill()}return tex(c,false)}
+function treeTex(){const W=512,c=canvas(W,W),g=c.getContext('2d');g.lineCap='round';g.strokeStyle='#4c4640';
+  // ветви растут от ствола, угол и длина от одного и того же ряда чисел
+  let k=11;const r=()=>(k=(k*73+41)%997)/997,br=(x,y,a,l,w)=>{const X=x+Math.cos(a)*l,Y=y-Math.sin(a)*l;g.lineWidth=w;g.beginPath();g.moveTo(x,y);g.lineTo(X,Y);g.stroke();if(w>1.4){br(X,Y,a+.25+r()*.4,l*(.66+r()*.16),w*.64);br(X,Y,a-.25-r()*.4,l*(.66+r()*.16),w*.64);if(r()>.6)br(X,Y,a+(r()-.5)*.3,l*.7,w*.55)}};br(180,505,1.6,118,15);
+  g.fillStyle='#3c3f42';g.fillRect(393,120,6,388);g.fillRect(352,118,47,5);g.fillStyle='#fff2cc';g.fillRect(346,122,24,7);
+  g.fillStyle='#fbf4ea';g.beginPath();g.ellipse(180,510,58,14,0,0,7);g.fill();g.beginPath();g.ellipse(396,511,26,8,0,0,7);g.fill();return tex(c,false)}
+function sunTex(){const c=canvas(64,128),g=c.getContext('2d'),q=g.createLinearGradient(0,0,0,128);q.addColorStop(0,'#fff');q.addColorStop(1,'#000');g.fillStyle='#000';g.fillRect(0,0,64,128);g.fillStyle=q;g.filter='blur(3px)';g.beginPath();g.moveTo(8,2);g.lineTo(56,2);g.lineTo(48,120);g.lineTo(0,120);g.fill();return tex(c,false)}
+
 /* ---------- квартиры, в которые можно войти ----------
    Координаты внутри: дверь в начале, вглубь квартиры z уходит в минус, s=-1 отражает планировку. */
 const flats=[],FT=2.6;
@@ -827,7 +898,7 @@ function makeFlat(lv){
   // вешалка: карманы пальто
   at(.95,-1.4,-Math.PI/2,(g,w)=>{b.box('prop',0,1.72,.015,1.2,.12,.03,wood);b.box('prop',0,1.86,.12,1.25,.025,.24,wood);for(let i=0;i<5;i++)b.cyl('prop',-.47+i*.235,1.7,.06,.008,.008,.09,0x9a8a5a,6,Math.PI/2);b.cyl('prop',.42,1.92,.14,.09,.1,.1,0x2a2622,12);b.cyl('prop',.42,1.88,.14,.15,.15,.012,0x2a2622,14);
     const cs=[[0x3a3f38,0x5a3a26],[0x2f3a4c,0x4d4636],[0x4a2f2a,0x33383a],[0x4a2f2a,0x33383a],[0x17171d,0x5a3a26]][k];
-    [[-.3,cs[0],.95,'coat1'],[.27,cs[1],.8,'coat2']].forEach(([x,q,l,id])=>{const m=add(g,model(t=>{coat(t,'prop',0,0,0,0,q,l);for(const e of[-1,1])t.box('prop',e*.1,-.575,.136,.115,.15,.034,rgbHex(q,.75),0,e*.3,0)}),x,1.7,.03);cont(id,'Проверить карманы',w(x,1.12,.2),v=>{m.rotation.z=Math.sin(v*9)*.07*(1-v);m.rotation.x=-Math.sin(v*3.14)*.1},{p:w(x+.1,1.185,.143),rx:0,ry:s<0?Math.PI+.3:.3,rz:s*.12},'zip')});
+    [[-.3,cs[0],.95,'coat1'],[.27,cs[1],.8,'coat2']].forEach(([x,q,l,id])=>{const m=add(g,model(t=>{coat(t,'prop',0,0,0,0,q,l);for(const e of[-1,1])t.box('prop',e*.1,-.575,.146,.115,.15,.034,rgbHex(q,.75),0,e*.3,0);t.at(.1,-.575,.146,.3);t.box('prop',0,.0755,0,.1,.002,.02,0x060505);t.end()}),x,1.7,.03);cont(id,'Проверить карманы',w(x,1.12,.2),v=>{m.rotation.z=Math.sin(v*9)*.07*(1-v);m.rotation.x=-Math.sin(v*3.14)*.1},{p:w(x+.097,1.192,.181),rx:.12,ry:-s*Math.PI/2+.3,rz:-.2},'zip')});
     for(const[x,q]of[[-.35,0x1c1614],[.1,0x4a2c1c]])for(const e of[-.06,.06]){b.box('prop',x+e,.04,.2,.085,.07,.27,q);b.box('prop',x+e,.09,.12,.08,.08,.11,q)}});
   solid(.68,.95,-1.95,-.85);
   // обувница с зеркалом
@@ -920,7 +991,7 @@ function makeLevel(k){
   wall(b,W,LX,LZ,-LX,LZ,0,H,[op(LX-1.9),op(LX+1.9)]);
   wall(b,W,-LX,LZ,-LX,0,0,H,[op(LZ-1.9)]);
   wall(b,W,LX,0,LX,LZ,0,H,[op(1.9)]);
-  wall(b,W,-LX,0,bot?-SX:-OX,0,0,H);wall(b,W,top?SX:OX,0,LX,0,0,H);
+  wall(b,W,-LX,0,bot?-SX:-OX,0,0,H,bot?[[LX-2.27,LX-1.29,0,2.06]]:[]);wall(b,W,top?SX:OX,0,LX,0,0,H);
   wall(b,W,-SX,0,SX,0,0,H,[[SX-.55,SX+.55,0,2.1]]);
   /* марши и промежуточная площадка */
   if(!top){
@@ -1074,7 +1145,8 @@ function floorProps(b,lv){
     const wd=model(q=>{q.box('prop',.53,1.06,0,1.06,2.12,.05,0x34403c);for(const y of[.55,1.5])q.box('gloss',.53,y,.04,1.04,.07,.03,C.rust,0,0,y>1?.05:-.04);q.box('prop',.95,1.05,.05,.04,.24,.05,0x8c8a80)});put(wd,-2.31,0,.02);lv.s.weld=wd;
     // обрезки полос остаются на стене
     for(const[x,y]of[[-2.37,1.47],[-1.19,1.53],[-2.37,.574],[-1.19,.526]])b.box('gloss',x,y,.045,.1,.07,.05,C.rust,0,0,y>1?.05:-.04);
-    const mg=new THREE.Mesh(new THREE.PlaneGeometry(1,2.06),new THREE.MeshBasicMaterial({map:dawnTex(),fog:false,color:new THREE.Color(1.35,1.3,1.2)}));mg.add(model(q=>{for(const e of[-1,1])q.box('prop',e*.52,.02,.02,.07,2.14,.06,C.iron);q.box('prop',0,1.06,.02,1.11,.07,.06,C.iron)}));put(mg,-1.78,1.035,.009);mg.visible=false;lv.s.dawn=mg;lv.src.push({p:V(-1.7,1.3,.45),c:0xffe6c0,get:()=>G.exit?7:0});
+    // железная рама проёма видна вместе с коридором, до концовки её закрывает лист
+    const mg=exitCorridor();mg.add(model(q=>{for(const e of[-1,1])q.box('prop',e*.52-1.78,1.055,.02,.07,2.14,.06,C.iron);q.box('prop',-1.78,2.095,.02,1.11,.07,.06,C.iron)}));g.add(mg);lv.s.dawn=mg;lv.src.push({p:V(-1.7,1.3,.45),c:0xffe6c0,get:()=>G.exit?7:0});
     b.box('prop',0,.72,LZ-.24,.66,.04,.4,C.wood);for(const[p,q]of[[-.28,-.4],[.28,-.4],[-.28,-.08],[.28,-.08]])b.box('prop',p,.36,LZ+q,.04,.7,.04,C.wood);shadeAt(b,0,0,LZ-.24,.44);box(-.34,.34,LZ-.46,LZ);
     b.at(0,.74,LZ-.24,Math.PI);phoneBody(b);b.end();
     const hs=handset(),hc=handCord();hc.visible=false;hs.add(hc);hs.userData.cord=hc;lv.s.home=g;put(hs,0,.9,LZ-.215);lv.s.hand=hs;
@@ -1121,24 +1193,13 @@ function glowTex(){const c=canvas(64,64),g=c.getContext('2d'),q=g.createRadialGr
 function buildWorld(){
   scene=new THREE.Scene();scene.background=new THREE.Color(0x05080b);scene.fog=new THREE.FogExp2(0x070b0f,.075);
   cam=new THREE.PerspectiveCamera(72,1,.06,40);cam.rotation.order='YXZ';scene.add(cam);
-  makeMaterials();MAT.blob=new THREE.MeshBasicMaterial({map:shadowTex(),transparent:true,depthWrite:false,vertexColors:false});
+  makeMaterials();MAT.bake=new THREE.MeshBasicMaterial({vertexColors:true,fog:false});MAT.blob=new THREE.MeshBasicMaterial({map:shadowTex(),transparent:true,depthWrite:false,vertexColors:false});
   hemi=new THREE.HemisphereLight(0x93a8c4,0x54483a,.42);scene.add(hemi);
   for(let i=0;i<4;i++){const l=new THREE.PointLight(0xffffff,0,8.5,1.7);l.userData={s:null,v:0};scene.add(l);pool.push(l)}
   spot=new THREE.SpotLight(0xfff0d2,0,17,.5,.75,1.05);spot.shadow.camera.near=.25;spot.shadow.camera.far=12;spot.shadow.bias=-.002;spot.shadow.normalBias=.02;spotT=new THREE.Object3D();scene.add(spot,spotT);spot.target=spotT;
   buildHalls();for(let k=0;k<N;k++)makeLevel(k);
   makeActors();
 }
-// спуск за отогнутым листом: марш вниз и распахнутая дверь на улицу, за ней снег и утро
-function dawnTex(){const W=512,Hh=1056,c=canvas(W,Hh),g=c.getContext('2d'),x0=150,x1=372,y0=330,y1=720,poly=(f,...p)=>{g.fillStyle=f;g.beginPath();p.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.fill()},gr=(X,Y,X2,Y2,a,b)=>{const q=g.createLinearGradient(X,Y,X2,Y2);q.addColorStop(0,a);q.addColorStop(1,b);return q};
-  poly(gr(0,0,0,y0,'#1c1b17','#8d7f64'),[0,0],[W,0],[x1,y0],[x0,y0]);
-  poly(gr(0,0,x0,0,'#2a2c26','#c9b691'),[0,0],[x0,y0],[x0,y1],[0,Hh]);poly(gr(W,0,x1,0,'#24261f','#b8a582'),[W,0],[x1,y0],[x1,y1],[W,Hh]);
-  poly(gr(0,0,x0,0,'#12211d','#5f8272'),[0,560],[x0,545],[x0,y1],[0,Hh]);poly(gr(W,0,x1,0,'#0f1c19','#547566'),[W,560],[x1,545],[x1,y1],[W,Hh]);
-  for(let i=0;i<9;i++){const t=(i/9)**1.5,u=((i+1)/9)**1.5,m=t+(u-t)*.55,L=k=>lerp(0,x0,1-k),R=k=>lerp(W,x1,1-k),Y=k=>lerp(y1,Hh,k),v=1-t;
-    poly(`rgb(${60+185*v},${54+160*v},${44+120*v})`,[L(t),Y(t)],[R(t),Y(t)],[R(m),Y(m)],[L(m),Y(m)]);poly(`rgb(${24+70*v},${22+60*v},${20+46*v})`,[L(m),Y(m)],[R(m),Y(m)],[R(u),Y(u)],[L(u),Y(u)])}
-  g.fillStyle=gr(0,y0,0,y1,'#dfe6ea','#ffe9c4');g.fillRect(x0,y0,x1-x0,y1-y0);poly('#fffaf0',[x0,640],[x1,625],[x1,y1],[x0,y1]);
-  g.fillStyle='rgba(150,160,168,.55)';g.fillRect(x0+18,470,70,172);g.fillRect(x1-74,500,60,132);g.strokeStyle='rgba(90,84,78,.7)';g.lineWidth=5;g.beginPath();g.moveTo(262,640);g.lineTo(264,480);g.moveTo(263,540);g.lineTo(235,490);g.moveTo(263,520);g.lineTo(296,468);g.stroke();
-  g.strokeStyle='#3a3a34';g.lineWidth=9;g.strokeRect(x0,y0-4,x1-x0,y1-y0+4);
-  const q=g.createRadialGradient(260,540,40,260,540,520);q.addColorStop(0,'rgba(255,240,212,.6)');q.addColorStop(1,'rgba(255,225,180,0)');g.fillStyle=q;g.fillRect(0,0,W,Hh);return tex(c,false)}
 function shadowTex(){const c=canvas(64,64),g=c.getContext('2d'),q=g.createRadialGradient(32,32,2,32,32,32);q.addColorStop(0,'rgba(0,0,0,.72)');q.addColorStop(.55,'rgba(0,0,0,.4)');q.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=q;g.fillRect(0,0,64,64);return tex(c,false)}
 
 /* ---------- состояние партии ---------- */
@@ -1288,13 +1349,13 @@ function setupItems(){
   }
   const L0=levels[0],s0=L0.s,F3=levels[3].flat;
   item(0,()=>G.exit?'Выйти':'Спуститься',V(-1.6,1.1,.05),()=>true,()=>{if(G.exit)return endExit();A.play('sheet',{pos:V(-1.7,1,0),gain:.8});sub('Лестница вниз заварена.',2.5)},{r:1.5});
-  item(0,'Взять трубку',V(0,.88,LZ-.24),()=>s0.st===1,()=>{s0.st=2;s0.tt=0;note('трубка снята');A.loop('ring',null);A.play('click',{gain:.7});const h=s0.hand;cam.add(h);h.position.set(.33,-.17,-.52);h.rotation.set(.1,-.5,1.25);h.userData.cord.visible=true;h.children[0].userData.near||inHand(h);s0.line=A.play('line',{gain:.7});sub('В трубке твой голос. Слов не разобрать.',6)},{r:1.8});
+  item(0,'Взять трубку',V(0,.88,LZ-.24),()=>s0.st===1,()=>{s0.st=2;s0.tt=0;note('трубка снята');A.loop('ring',null);A.play('click',{gain:.7});const h=s0.hand;cam.add(h);h.position.set(.33,-.17,-.52);h.rotation.set(.1,-.5,1.25);h.userData.cord.visible=true;inHand(h);s0.line=A.play('line',{gain:.7});sub('В трубке твой голос. Слов не разобрать.',6)},{r:1.8});
   item(3,'Остановить часы',F3.clockP,()=>F3.st==='tick',()=>stopClock(levels[3],F3),{F:F3,r:1.6});
   item(-1,'Взять ключ',keyObj.position,()=>keyObj.visible,takeKey,{r:1.7});
 }
 // трубка в руке; кладём сами или когда игрок отошёл
 function hangUp(L){const s=L.s,h=s.hand;if(s.st!==2)return;s.st=3;if(s.line)s.line.stop();s.line=null;A.play('click',{pos:V(0,L.y+.9,LZ-.24),gain:.8});phoneHome(L);L.lamp.off=1.6}
-function phoneHome(L){const h=L.s.hand;L.s.home.add(h);h.position.set(0,.9,LZ-.215);h.rotation.set(0,0,0);h.userData.cord.visible=false}
+function phoneHome(L){const h=L.s.hand;offHand(h);L.s.home.add(h);h.position.set(0,.9,LZ-.215);h.rotation.set(0,0,0);h.userData.cord.visible=false}
 function putKey(k,o){keyObj.rotation.order='YXZ';keyObj.position.copy(o.p);keyObj.rotation.set(o.rx||0,(k>=0?levels[k].flat.group.rotation.y:0)+(o.ry||0),o.rz||0);keyObj.visible=true;G.keyFor=k}
 function takeKey(){const k=G.keyFor,L=levels[k],F=L.flat;G.key=k;keyObj.visible=false;F.keyAt=null;A.play('key',{gain:.6});note('ключ взят');
   if(k===0){sub('Ключ от решётки.',2.5);after(1.3,()=>{if(F.door.target>.8){shutDoor(F.door,.35,1.1);F.lit=.45;F.flick=1;after(.4,()=>sub('Дверь захлопнулась сама.',2.5))}});after(6,()=>{if(L.s.st===undefined){L.s.st=1;A.loop('ring','ring',{pos:V(0,L.y+.9,LZ-.24),gain:.55,ref:1.8})}})}
@@ -1463,11 +1524,17 @@ const notches=()=>clamp(store.get('notch')|0,0,19)
 function startExit(F,D){G.exit=1;G.exitL=LAST;G.amb=-1;note('путь вниз');shutDoor(D,.45,1);after(.7,()=>A.play('lock',{pos:D.pos,gain:.7}));F.free=false;F.st='left';keyObj.visible=false;G.key=-1;
   for(const L of levels){for(const d of L.doors)if(d!==D)d.ang=d.target=0;L.lamp.off=L.lamp.flick=0;if(L.gate)L.gate.open=L.gate.target=1}
   const s=levels[0].s;s.weld.rotation.y=-2.35;s.dawn.visible=true;after(1.6,()=>sub('Лестница впервые ведёт вниз.',4.5))}
-function exitStep(dt){G.dawn=damp(G.dawn,(LAST-G.lvl)/LAST,.8,dt);dawnColor();if(G.lvl<G.exitL&&!G.inF&&P.z>-.6){G.exitL=G.lvl;const t={2:'Шестой этаж. Часы стоят.',1:'Пятый этаж. За дверями тихо.',0:'Четвёртый. Внизу свет.'}[G.lvl];if(t)sub(t,3.5)}}
+function exitStep(dt){G.dawn=damp(G.dawn,(LAST-G.lvl)/LAST,.8,dt);dawnColor();if(G.lvl<G.exitL&&!G.inF&&P.z>-.6){G.exitL=G.lvl;const t={2:'Шестой этаж. Часы стоят.',1:'Пятый этаж. За дверями тихо.',0:'Четвёртый. Внизу свет.'}[G.lvl];if(t)sub(t,3.5)}
+  // шагнул в проём: дальше ведёт концовка
+  if(P.y<.05&&!G.inF&&P.z<.42&&P.vz<-.2&&P.x>-2.3&&P.x<-1.26)endExit()}
 function dawnColor(){const v=G.dawn||0;for(const[m,c]of[['night0',0xb8c4d8],['night1',0xa8b4c8],['night2',0x98a4b8]])MAT[m].color.set(c).multiply(_dc.setRGB(1+v*v*19,1+v*v*11,1+v*v*6.5))}
 const _dc=new THREE.Color();
-function endExit(){G.fin={t:0,type:'exit',x:P.x,z:P.z,yaw:P.yaw,pitch:P.pitch};note('концовка: выход');inp.f=inp.s=0;P.vx=P.vz=0;G.timers=[];$('black').style.background='#efe6d2';for(let i=0;i<7;i++)after(.35+i*.55,()=>stepSnd('step',{gain:.32*(1-i*.1),bus:A.feet}))}
-function exitFin(dt){const f=G.fin;f.t+=dt;const a=clamp(f.t/1.3,0,1),b=clamp((f.t-1)/2.4,0,1),e=a*a*(3-2*a),d=Math.atan2(Math.sin(-f.yaw),Math.cos(-f.yaw));P.yaw=f.yaw+d*e;P.pitch=f.pitch*(1-e);P.x=lerp(f.x,-1.72,e);P.z=lerp(lerp(f.z,.75,e),-.05,b);P.bob+=dt*4;$('black').style.opacity=clamp((f.t-1.3)/1.7,0,1);if(f.t>4.6&&G.state==='play')endGame('exit')}
+function endExit(){G.fin={t:0,type:'exit',x:P.x,z:P.z,yaw:P.yaw,pitch:P.pitch};note('концовка: выход');inp.f=inp.s=0;P.vx=P.vz=0;G.timers=[];$('black').style.background='#efe6d2';}
+// к проёму, вниз по маршу и по коридору к двери; свет заливает экран уже внизу
+function exitFin(dt){const f=G.fin;f.t+=dt;const a=clamp(f.t/.9,0,1),e=a*a*(3-2*a),d=Math.atan2(Math.sin(-f.yaw),Math.cos(-f.yaw)),b=clamp((f.t-.7)/.6,0,1);P.yaw=f.yaw+d*e;P.x=lerp(f.x,EX.cx,e);
+  if(f.t<=.9)P.z=lerp(f.z,Math.min(f.z,.5),e);else P.z=Math.max(EX.zEnd+.4,P.z-1.45*b*dt);P.y=exitFloor(P.z);const s=P.z<EX.z1&&P.z>EX.z2?1:0;P.pitch=damp(P.pitch,s?-.3:-.02,s?3:2.4,dt);P.vx=0;P.vz=0;P.bob+=dt*(f.t>.7?6.4:3);
+  P.dist+=1.45*b*dt;if(f.t<5.3&&P.dist>.62){P.dist=0;stepSnd('step',{gain:.32*(1-f.t*.1),rate:rnd(.93,1.07),bus:A.feet})}
+  $('black').style.opacity=clamp((f.t-3.5)/1.9,0,1);if(f.t>6&&G.state==='play')endGame('exit')}
 /* ---------- случайные события ---------- */
 const dDist=d=>Math.hypot(d.pos.x-P.x,d.pos.z-P.z);
 const EV={
